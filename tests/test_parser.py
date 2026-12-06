@@ -134,6 +134,33 @@ def test_internal_relationship_cannot_escape_package_root() -> None:
     assert error.value.code == "invalid-relationship"
 
 
+def test_utf16_dtd_and_entity_declarations_are_rejected() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-16"?>
+<!DOCTYPE w:document [<!ENTITY x "expanded">]>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body>
+</w:document>
+"""
+    source = _docx(replacements={"word/document.xml": xml.encode("utf-16")})
+
+    with pytest.raises(ParseError) as error:
+        loads(source)
+
+    assert error.value.code == "unsafe-xml"
+
+
+def test_utf16_xml_without_a_dtd_still_parses() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-16"?>
+<!-- A literal <!DOCTYPE in a comment is not a DTD declaration. -->
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body><w:p><w:r><w:t>safe</w:t></w:r></w:p></w:body>
+</w:document>
+"""
+    source = _docx(replacements={"word/document.xml": xml.encode("utf-16")})
+
+    assert loads(source).text == "safe"
+
+
 def test_suspicious_compression_ratio_is_rejected() -> None:
     parts = {
         path.relative_to(FIXTURE).as_posix(): path.read_bytes()

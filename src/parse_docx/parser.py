@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -337,11 +338,7 @@ class _PackageReader:
 
     def _xml(self, name: str) -> ET.Element:
         raw = self._read(name)
-        upper = raw.upper()
-        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
-            raise ParseError(
-                "unsafe-xml", f"DTD and entity declarations are not allowed: {name}"
-            )
+        _reject_xml_declarations(raw, name)
         try:
             return ET.fromstring(raw)
         except ET.ParseError as error:
@@ -619,6 +616,27 @@ class _PackageReader:
                 )
             )
         return tuple(output)
+
+
+def _reject_xml_declarations(raw: bytes, part_name: str) -> None:
+    parser = expat.ParserCreate()
+
+    def reject(*_args: object) -> None:
+        raise ParseError(
+            "unsafe-xml",
+            f"DTD and entity declarations are not allowed: {part_name}",
+        )
+
+    parser.StartDoctypeDeclHandler = reject
+    parser.EntityDeclHandler = reject
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    try:
+        parser.Parse(raw, True)
+    except ParseError:
+        raise
+    except expat.ExpatError:
+        # ElementTree below provides the public malformed-XML error.
+        return
 
 
 def _validate_entry_name(name: str) -> None:
