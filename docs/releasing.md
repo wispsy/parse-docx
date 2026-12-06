@@ -23,8 +23,8 @@ or GitHub environment secret is needed.
 
 ## Publishing
 
-After the release commit is merged to `main` and the trusted publisher is
-configured, create and push the matching version tag:
+After the release commit is merged to `main`, create and push the matching
+version tag:
 
 ```sh
 git tag v0.1.0
