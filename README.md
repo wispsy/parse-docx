@@ -1,5 +1,4 @@
 # parse-docx
-
 `parse-docx` is a bounded, dependency-free DOCX parser for Python 3.14+.
 It reads the Office Open XML package without executing or resolving document
 content and returns an immutable, source-part-aware document model.
@@ -33,3 +32,5 @@ uv run --frozen python scripts/check_distribution.py --output-dir dist
 
 The distribution is named `parse-docx`; the Python import package is
 `parse_docx`.
+
+See [release instructions](docs/releasing.md) for Trusted Publishing setup.
