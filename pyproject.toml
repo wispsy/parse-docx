@@ -2,7 +2,8 @@
 name = "parse-docx"
 version = "0.1.0"
 description = "Bounded, dependency-free DOCX parsing for Python"
-readme = "README.md"
+readme = "README-pypi.md"
+keywords = ["docx", "ooxml", "document-parsing", "text-extraction", "word-processing"]
 requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -19,16 +20,14 @@ Repository = "https://github.com/wispsy/parse-docx"
 Issues = "https://github.com/wispsy/parse-docx/issues"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+native = ["peaches==0.7.0"]
 
 [build-system]
-requires = ["uv_build>=0.13.6,<0.14.0"]
-build-backend = "uv_build"
+requires = ["evok-build==0.1.1"]
+build-backend = "evok_build.backend"
 
-[tool.uv.build-backend]
+[tool.evok-build]
 source-include = ["tests/**", "docs/**", "scripts/**", "LICENSE", "README.md"]
 
-[tool.pytest.ini_options]
-addopts = ["-ra", "--strict-config", "--strict-markers"]
-testpaths = ["tests"]
-filterwarnings = ["error"]
+[tool.evok.workspace]
+members = []

@@ -1,143 +1,148 @@
-"""Build and smoke-test the source and wheel distributions."""
-
-from __future__ import annotations
+"""Build, inspect and install the exact candidate distributions without uploading."""
 
 import argparse
-import io
+import email.parser
+import hashlib
+import json
 import os
+import re
+import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import tomllib
 import venv
 import zipfile
 from pathlib import Path
 
-NAME = "parse-docx"
-WHEEL_NAME = "parse_docx"
-VERSION = "0.1.0"
+ROOT = Path(__file__).resolve().parents[1]
+MODULES = {p.relative_to(ROOT / "src/parse_docx").as_posix()
+           for p in (ROOT / "src/parse_docx").rglob("*") if p.is_file() and p.suffix in {".py", ".typed"}}
 
 
-def _metadata_fields(text: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for line in text.splitlines():
-        if line.startswith(("Name:", "Version:", "Requires-Dist:")):
-            key, value = line.split(":", 1)
-            fields[key] = value.strip()
-    return fields
+def run(*args, cwd=ROOT):
+    subprocess.run([str(a) for a in args], cwd=cwd, check=True)
 
 
-def _verify_metadata(metadata: str, artifact: Path) -> None:
-    fields = _metadata_fields(metadata)
-    if fields.get("Name") != NAME or fields.get("Version") != VERSION:
-        raise SystemExit(f"{artifact.name} has unexpected package metadata: {fields}")
-    if "Requires-Dist" in fields:
-        raise SystemExit(f"{artifact.name} declares runtime dependencies")
+def metadata(raw, project):
+    message = email.parser.BytesParser().parsebytes(raw)
+    for key, expected in (("Name", "parse-docx"), ("Version", project["version"]),
+                          ("Requires-Python", ">=3.14"), ("Summary", project["description"]),
+                          ("Description-Content-Type", "text/markdown"),
+                          ("License-Expression", "MIT"), ("License-File", "LICENSE")):
+        assert message.get_all(key) == [expected], (key, message.get_all(key))
+    assert [keyword.strip() for keyword in message["Keywords"].split(",")] == project["keywords"]
+    assert message.get_all("Project-URL") == [f"{label}, {url}" for label, url in project["urls"].items()]
+    assert message.get_all("Classifier") == project["classifiers"]
+    assert not message.get_all("Requires-Dist"), "Runtime dependencies are forbidden."
+    body = message.get_payload(decode=True).decode("utf-8").strip()
+    assert body == (ROOT / project["readme"]).read_text().strip()
+    assert all(link.startswith("https://github.com/wispsy/parse-docx")
+               for link in re.findall(r"\]\(([^)]+)\)", body))
 
 
-def _minimal_docx() -> bytes:
-    parts = {
-        "[Content_Types].xml": (
-            b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            b'<Default Extension="xml" ContentType="application/xml"/></Types>'
-        ),
-        "_rels/.rels": (
-            b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            b'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
-            b'2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
-        ),
-        "word/document.xml": (
-            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/'
-            b'2006/main"><w:body><w:p><w:r><w:t>installed</w:t></w:r></w:p>'
-            b"</w:body></w:document>"
-        ),
-    }
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
-        for name, value in parts.items():
-            archive.writestr(name, value)
-    return output.getvalue()
+def wheel_files(path, version, project):
+    info = f"parse_docx-{version}.dist-info"
+    expected = {f"parse_docx/{name}" for name in MODULES} | {f"{info}/{name}" for name in ("METADATA", "WHEEL", "RECORD", "licenses/LICENSE")}
+    with zipfile.ZipFile(path) as archive:
+        files = [name for name in archive.namelist() if not name.endswith("/")]
+        assert len(files) == len(set(files)) and set(files) == expected, files
+        result = {name: archive.read(name) for name in files}
+    for name in MODULES:
+        assert result[f"parse_docx/{name}"] == (ROOT / "src" / "parse_docx" / name).read_bytes(), name
+    metadata(result[f"{info}/METADATA"], project)
+    assert result[f"{info}/licenses/LICENSE"] == (ROOT / "LICENSE").read_bytes()
+    return result
 
 
-def main() -> None:
-    argument_parser = argparse.ArgumentParser(description=__doc__)
-    argument_parser.add_argument("--tag", default="")
-    argument_parser.add_argument("--output-dir", required=True, type=Path)
-    args = argument_parser.parse_args()
-    if args.tag and args.tag != f"v{VERSION}":
-        raise SystemExit(
-            f"release tag {args.tag!r} does not match package version v{VERSION}"
+def installed(artifact, work, name, version):
+    environment = work / name
+    venv.EnvBuilder(with_pip=True).create(environment)
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    run(python, "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--index-url", "https://pypi.org/simple/", "--no-deps", artifact, cwd=work)
+    run(python, "-m", "pip", "check", cwd=work)
+    probe = (
+        "import importlib.metadata as m, pathlib, sys, parse_docx; "
+        f"assert m.version('parse-docx') == {version!r}; "
+        "assert not m.requires('parse-docx'); "
+        "assert pathlib.Path(parse_docx.__file__).is_relative_to(pathlib.Path(sys.prefix)); "
+        "assert pathlib.Path(parse_docx.__file__).with_name('py.typed').is_file(); "
+        "assert not any(k in sys.modules for k in ('pydantic','expose_api','hidden_moves','backpack'))"
+    )
+    run(python, "-I", "-c", probe, cwd=work)
+    shutil.copytree(ROOT / "scripts", work / "scripts", dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    run(python, "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", work / "tests", "-v", cwd=work)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag")
+    parser.add_argument("--ev", type=Path, default=Path(sys.executable).with_name("ev.exe" if os.name == "nt" else "ev"))
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--receipt", type=Path, help="Record an artifact receipt bound to a clean source commit.")
+    args = parser.parse_args()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    version = project["version"]
+    assert project["dependencies"] == []
+    if args.tag and args.tag != f"v{version}":
+        parser.error("Tag does not match the package version.")
+    if args.output_dir and args.output_dir.exists() and any(args.output_dir.iterdir()):
+        parser.error("Output directory must be new or empty.")
+    source_sha = None
+    if args.receipt:
+        # Do not attach HEAD's identity to a dirty or partially staged build.
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=all"],
+            cwd=ROOT, text=True,
         )
+        if status:
+            parser.error("An exact-commit receipt requires a clean worktree.")
+        source_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+        ).strip()
+    with tempfile.TemporaryDirectory(prefix="parse-docx-distribution-") as directory:
+        work = Path(directory)
+        artifacts = work / "artifacts"
+        run(args.ev, "build", "--backend", "declared", "--dist", artifacts, ".")
+        wheel = artifacts / f"parse_docx-{version}-py3-none-any.whl"
+        source = artifacts / f"parse_docx-{version}.tar.gz"
+        original_wheel = wheel_files(wheel, version, project)
+        prefix = f"parse_docx-{version}"
+        expected = {f"{prefix}/src/parse_docx/{name}" for name in MODULES} | {
+            f"{prefix}/{name}" for name in ("pyproject.toml", project["readme"], "LICENSE", "PKG-INFO")}
+        expected |= {f"{prefix}/README.md"}
+        for folder in ("docs", "scripts", "tests"):
+            expected |= {f"{prefix}/{p.relative_to(ROOT).as_posix()}" for p in (ROOT / folder).rglob("*")
+                         if p.is_file() and "__pycache__" not in p.parts and p.name != ".DS_Store"}
+        with tarfile.open(source) as archive:
+            files = [m.name for m in archive.getmembers() if m.isfile()]
+            assert len(files) == len(set(files)) and set(files) == expected, files
+            assert all(m.isfile() or m.isdir() for m in archive.getmembers()), "Links are forbidden."
+            metadata(archive.extractfile(f"{prefix}/PKG-INFO").read(), project)
+            assert archive.extractfile(f"{prefix}/LICENSE").read() == (ROOT / "LICENSE").read_bytes()
+            for name in MODULES:
+                assert archive.extractfile(f"{prefix}/src/parse_docx/{name}").read() == (ROOT / "src/parse_docx" / name).read_bytes()
+            assert tomllib.loads(archive.extractfile(f"{prefix}/pyproject.toml").read().decode()) == tomllib.loads((ROOT / "pyproject.toml").read_text())
+            archive.extractall(work / "source", filter="data")
+        rebuilt = work / "rebuilt"
+        run(args.ev, "build", "--backend", "declared", "--dist", rebuilt, work / "source" / prefix)
+        assert wheel_files(rebuilt / wheel.name, version, project) == original_wheel, "Source rebuild differs."
+        shutil.copytree(ROOT / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
 
-    output_dir = args.output_dir.resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["uv", "build", "--out-dir", str(output_dir)], check=True)
-    wheels = sorted(output_dir.glob(f"{WHEEL_NAME}-*.whl"))
-    sdists = sorted(output_dir.glob(f"{WHEEL_NAME}-*.tar.gz"))
-    if len(wheels) != 1 or len(sdists) != 1:
-        raise SystemExit(f"expected exactly one {NAME} wheel and source distribution")
-
-    wheel = wheels[0]
-    with zipfile.ZipFile(wheel) as archive:
-        members = archive.namelist()
-        package_metadata = next(
-            (member for member in members if member.endswith(".dist-info/METADATA")),
-            None,
-        )
-        if (
-            f"{WHEEL_NAME}/__init__.py" not in members
-            or f"{WHEEL_NAME}/py.typed" not in members
-            or package_metadata is None
-        ):
-            raise SystemExit(f"{wheel.name} is missing the package or wheel metadata")
-        _verify_metadata(archive.read(package_metadata).decode("utf-8"), wheel)
-
-    sdist = sdists[0]
-    with tarfile.open(sdist, "r:gz") as archive:
-        members = archive.getnames()
-        package_source = next(
-            (
-                member
-                for member in members
-                if member.endswith(f"/src/{WHEEL_NAME}/__init__.py")
-            ),
-            None,
-        )
-        package_metadata = next(
-            (member for member in members if member.endswith("/PKG-INFO")),
-            None,
-        )
-        if package_source is None or package_metadata is None:
-            raise SystemExit(f"{sdist.name} is missing the package or source metadata")
-        metadata_file = archive.extractfile(package_metadata)
-        if metadata_file is None:
-            raise SystemExit(f"{sdist.name} has unreadable source metadata")
-        _verify_metadata(metadata_file.read().decode("utf-8"), sdist)
-
-    with tempfile.TemporaryDirectory(prefix="parse-docx-install-") as directory:
-        environment = Path(directory) / "venv"
-        venv.EnvBuilder(with_pip=True).create(environment)
-        python = environment / (
-            "Scripts/python.exe" if os.name == "nt" else "bin/python"
-        )
-        subprocess.run(
-            [
-                str(python),
-                "-m",
-                "pip",
-                "install",
-                "--no-index",
-                "--no-deps",
-                str(wheel),
-            ],
-            check=True,
-        )
-        smoke = (
-            "from parse_docx import loads; "
-            f"assert loads({_minimal_docx()!r}).text == 'installed'"
-        )
-        subprocess.run([str(python), "-c", smoke], check=True)
-
-    print(f"Verified {sdist.name} and {wheel.name}")
+        installed(wheel, work, "wheel-install", version)
+        installed(source, work, "source-install", version)
+        receipts = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (wheel, source)}
+        if args.output_dir:
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            for path in (wheel, source):
+                shutil.copy2(path, args.output_dir / path.name)
+        report = {"version": version, "sha256": receipts}
+        if source_sha:
+            report["commit"] = source_sha
+            args.receipt.parent.mkdir(parents=True, exist_ok=True)
+            args.receipt.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,33 @@
-# parse-docx
+<table>
+  <tr>
+    <td valign="middle">
+      <img src="docs/assets/parse-docx-avatar.png" width="75" alt="parse-docx mark" />
+    </td>
+    <td valign="middle">
+      <h1>parse-docx</h1>
+      <a href="docs/native-toolchain.md"><img src="https://img.shields.io/badge/CI%20%F0%9F%8D%91-manual-lightgrey" alt="CI 🍑: manual" /></a>
+      <a href="https://pypi.org/project/parse-docx/"><img src="https://img.shields.io/pypi/v/parse-docx" alt="PyPI version" /></a>
+      <a href="#quickstart"><img src="https://img.shields.io/badge/Python-3.14%2B-blue" alt="Python 3.14+" /></a>
+    </td>
+  </tr>
+</table>
+
 `parse-docx` is a bounded, dependency-free DOCX parser for Python 3.14+.
 It reads the Office Open XML package without executing or resolving document
 content and returns an immutable, source-part-aware document model.
+
+## Quickstart
+
+```sh
+python -m pip install parse-docx
+```
+
+Or in a compatible [evok](https://github.com/wispsy/evok) project:
+
+```sh
+ev add parse-docx
+ev install
+```
 
 ```python
 from parse_docx import load
@@ -22,15 +48,4 @@ See [supported features](docs/supported-features.md) and
 [security boundaries](docs/security.md) for parsing details, limits, and
 unsupported content.
 
-## Development
-
-```sh
-uv sync --locked
-uv run --frozen python -W error::ResourceWarning -m pytest -q
-uv run --frozen python scripts/check_distribution.py --output-dir dist
-```
-
-The distribution is named `parse-docx`; the Python import package is
-`parse_docx`.
-
-See [release instructions](docs/releasing.md) for Trusted Publishing setup.
+For development and CI, see [verification](docs/native-toolchain.md).
