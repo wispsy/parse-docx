@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are published to PyPI from tags matching the package version (for
+Releases are explicitly published to PyPI from protected tags matching the package version (for
 example, `v0.1.0`). The release workflow checks that the tag matches
 `pyproject.toml` and that its commit is already on `main`. It builds exactly one
 source distribution and one wheel, verifies their metadata, and smoke-tests the
@@ -31,8 +31,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The tag-triggered workflow blocks publication unless the tag matches
-`pyproject.toml`, its commit is on `main`, and the build contains exactly one
-wheel and one source distribution with the expected package metadata and
-working installed behavior. Twine also checks both artifacts before they are
-passed to the publish job.
+A push does not trigger hosted jobs. Select the protected tag in a manual
+GitHub Release workflow dispatch. The `publish` input defaults to false.
+The workflow verifies the tag, its ancestry on main, qualification and
+matching artifact digests before an explicitly selected PyPI upload.
