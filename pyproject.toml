@@ -23,7 +23,7 @@ Issues = "https://github.com/wispsy/parse-docx/issues"
 native = ["peaches==0.7.0"]
 
 [build-system]
-requires = ["evok-build==0.1.1"]
+requires = ["evok-build==0.2.0"]
 build-backend = "evok_build.backend"
 
 [tool.evok-build]
