@@ -1,8 +1,8 @@
 [project]
 name = "parse-docx"
-version = "0.1.0"
+version = "0.1.1"
 description = "Bounded, dependency-free DOCX parsing for Python"
-readme = "README-pypi.md"
+readme = "README.md"
 keywords = ["docx", "ooxml", "document-parsing", "text-extraction", "word-processing"]
 requires-python = ">=3.14"
 license = "MIT"

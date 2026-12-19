@@ -1,13 +1,13 @@
 <table>
   <tr>
     <td valign="middle">
-      <img src="docs/assets/parse-docx-avatar.png" width="75" alt="parse-docx mark" />
+      <img src="https://raw.githubusercontent.com/wispsy/parse-docx/main/docs/assets/parse-docx-avatar.png" width="75" alt="parse-docx mark" />
     </td>
     <td valign="middle">
       <h1>parse-docx</h1>
-      <a href="docs/native-toolchain.md"><img src="https://img.shields.io/badge/CI%20%F0%9F%8D%91-manual-lightgrey" alt="CI 🍑: manual" /></a>
-      <a href="https://pypi.org/project/parse-docx/"><img src="https://img.shields.io/pypi/v/parse-docx" alt="PyPI version" /></a>
-      <a href="#quickstart"><img src="https://img.shields.io/badge/Python-3.14%2B-blue" alt="Python 3.14+" /></a>
+      <a href="https://github.com/wispsy/parse-docx/blob/main/docs/native-toolchain.md"><img src="https://img.shields.io/badge/CI%20%F0%9F%8D%91-private-blue" alt="CI 🍑 | private" /></a>
+      <a href="https://pypi.org/project/parse-docx/"><img src="https://img.shields.io/pypi/v/parse-docx" alt="pypi | version" /></a>
+      <a href="#quickstart"><img src="https://img.shields.io/badge/python-3.14%2B-blue" alt="python | 3.14+" /></a>
     </td>
   </tr>
 </table>
@@ -22,7 +22,7 @@ content and returns an immutable, source-part-aware document model.
 python -m pip install parse-docx
 ```
 
-Or in a compatible [evok](https://github.com/wispsy/evok) project:
+Or in a compatible [Evok](https://github.com/wispsy/evok) project:
 
 ```sh
 ev add parse-docx
@@ -44,8 +44,8 @@ styles, basic list numbering, and inert hyperlink targets. Headers, footers,
 footnotes, and endnotes are available separately. `Document.text` provides a
 safe plain-text projection of the body.
 
-See [supported features](docs/supported-features.md) and
-[security boundaries](docs/security.md) for parsing details, limits, and
+See [supported features](https://github.com/wispsy/parse-docx/blob/main/docs/supported-features.md) and
+[security boundaries](https://github.com/wispsy/parse-docx/blob/main/docs/security.md) for parsing details, limits, and
 unsupported content.
 
-For development and CI, see [verification](docs/native-toolchain.md).
+For development and CI, see [verification](https://github.com/wispsy/parse-docx/blob/main/docs/native-toolchain.md).
